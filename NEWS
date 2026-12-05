@@ -7,6 +7,14 @@ See the end for copying conditions.
 
 * Version 3.8.14 (released 2026-11-18)
 
+** libgnutls: Support a retired session ticket master key
+   gnutls_session_ticket_enable_server() now accepts a 128-byte key,
+   consisting of the current 64-byte master key followed by a retired
+   one.  The current key encrypts new tickets, while both keys are tried
+   when decrypting, allowing tickets from the previous generation to
+   remain valid while that key is retained and to be rejected once it is
+   dropped.  A 64-byte key keeps the existing behavior.  (#2020)
+
 ** libgnutls: Fix crash on certificate list memory allocation failure
    On allocation failure, the certificate list pointer and count could
    get out of sync, causing a NULL deref or double-free during session cleanup.

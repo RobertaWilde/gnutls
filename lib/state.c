@@ -638,6 +638,8 @@ int gnutls_init(gnutls_session_t *session, unsigned int flags)
 
 	/* Ticket key rotation - set the default X to 3 times the ticket expire time */
 	(*session)->key.totp.last_result = 0;
+	(*session)->key.stek_initialized = false;
+	(*session)->key.retired_stek_initialized = false;
 
 	gnutls_handshake_set_max_packet_length((*session),
 					       MAX_HANDSHAKE_PACKET_SIZE);
@@ -686,7 +688,14 @@ int gnutls_init(gnutls_session_t *session, unsigned int flags)
 				      TICKET_MASTER_KEY_SIZE);
 	_gnutls_memory_mark_undefined((*session)->key.previous_ticket_key,
 				      TICKET_MASTER_KEY_SIZE);
+	_gnutls_memory_mark_undefined((*session)->key.retired_ticket_key,
+				      TICKET_MASTER_KEY_SIZE);
+	_gnutls_memory_mark_undefined(
+		(*session)->key.retired_previous_ticket_key,
+		TICKET_MASTER_KEY_SIZE);
 	_gnutls_memory_mark_undefined((*session)->key.initial_stek,
+				      TICKET_MASTER_KEY_SIZE);
+	_gnutls_memory_mark_undefined((*session)->key.retired_stek,
 				      TICKET_MASTER_KEY_SIZE);
 
 	handshake_internal_state_clear1(*session);
@@ -825,10 +834,30 @@ void gnutls_deinit(gnutls_session_t session)
 	_gnutls_memory_mark_undefined(session->key.previous_ticket_key,
 				      TICKET_MASTER_KEY_SIZE);
 
+	_gnutls_memory_mark_defined(session->key.retired_ticket_key,
+				    TICKET_MASTER_KEY_SIZE);
+	gnutls_memset(&session->key.retired_ticket_key, 0,
+		      TICKET_MASTER_KEY_SIZE);
+	_gnutls_memory_mark_undefined(session->key.retired_ticket_key,
+				      TICKET_MASTER_KEY_SIZE);
+
+	_gnutls_memory_mark_defined(session->key.retired_previous_ticket_key,
+				    TICKET_MASTER_KEY_SIZE);
+	gnutls_memset(&session->key.retired_previous_ticket_key, 0,
+		      TICKET_MASTER_KEY_SIZE);
+	_gnutls_memory_mark_undefined(session->key.retired_previous_ticket_key,
+				      TICKET_MASTER_KEY_SIZE);
+
 	_gnutls_memory_mark_defined(session->key.initial_stek,
 				    TICKET_MASTER_KEY_SIZE);
 	gnutls_memset(&session->key.initial_stek, 0, TICKET_MASTER_KEY_SIZE);
 	_gnutls_memory_mark_undefined(session->key.initial_stek,
+				      TICKET_MASTER_KEY_SIZE);
+
+	_gnutls_memory_mark_defined(session->key.retired_stek,
+				    TICKET_MASTER_KEY_SIZE);
+	gnutls_memset(&session->key.retired_stek, 0, TICKET_MASTER_KEY_SIZE);
+	_gnutls_memory_mark_undefined(session->key.retired_stek,
 				      TICKET_MASTER_KEY_SIZE);
 
 	gnutls_mutex_deinit(&session->internals.post_negotiation_lock);

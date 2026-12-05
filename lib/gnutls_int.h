@@ -548,6 +548,11 @@ struct ticket_st {
 	uint8_t mac[TICKET_MAC_SIZE];
 };
 
+/* A session ticket key may optionally be followed by one retired key.  The
+ * retired key is only used to decrypt tickets issued before the rotation;
+ * new tickets are always encrypted with the current key. */
+#define TICKET_STEK_WITH_RETIRED_SIZE (2 * TICKET_MASTER_KEY_SIZE)
+
 struct binder_data_st {
 	const struct mac_entry_st *prf; /* non-null if this struct is set */
 	gnutls_datum_t psk;
@@ -648,12 +653,21 @@ struct gnutls_key_st {
 		session_ticket_key[TICKET_MASTER_KEY_SIZE],
 		/* Static buffer for the previous key, whenever we need it */
 		previous_ticket_key[TICKET_MASTER_KEY_SIZE],
+		/* Static buffers for the retired key and its previous TOTP
+		 * generation, whenever we need them */
+		retired_ticket_key[TICKET_MASTER_KEY_SIZE],
+		retired_previous_ticket_key[TICKET_MASTER_KEY_SIZE],
 		/* Initial key supplied by the caller */
-		initial_stek[TICKET_MASTER_KEY_SIZE];
+		initial_stek[TICKET_MASTER_KEY_SIZE],
+		/* Retired master key supplied by the caller, used for
+		 * decryption only */
+		retired_stek[TICKET_MASTER_KEY_SIZE];
 
 	/* Whether the initial_stek is set through
 	 * gnutls_session_ticket_enable_server() */
 	bool stek_initialized;
+	/* Whether a retired_stek is also configured */
+	bool retired_stek_initialized;
 
 	/* this is used to hold the peers authentication data
 	 */

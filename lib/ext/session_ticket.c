@@ -508,6 +508,10 @@ error:
  * Generate a random key to encrypt security parameters within
  * SessionTicket.
  *
+ * The generated key is 64 bytes long.  Two such keys may be concatenated
+ * and passed to gnutls_session_ticket_enable_server() to configure a
+ * current and a retired master key.
+ *
  * Returns: On success, %GNUTLS_E_SUCCESS (0) is returned, or an
  * error code.
  *
@@ -574,6 +578,14 @@ int gnutls_session_ticket_enable_client(gnutls_session_t session)
  * To avoid leaking that key, use gnutls_memset() prior to
  * releasing it.
  *
+ * Since 3.8.14, @key may also contain two consecutive 64-byte master
+ * keys: the current one followed by a retired one.  Keys derived from
+ * the current master are used to encrypt new tickets, while keys derived
+ * from both masters are tried when decrypting a ticket.  This allows an
+ * application to replace its master key without invalidating outstanding
+ * tickets, and to reject them later by dropping the retired key.  Only
+ * 64-byte and 128-byte keys are accepted.
+ *
  * The default ticket expiration time can be overridden using
  * gnutls_db_set_cache_expiration().
  *
@@ -587,8 +599,9 @@ int gnutls_session_ticket_enable_server(gnutls_session_t session,
 {
 	int ret;
 
-	if (!session || !key || key->size != TICKET_MASTER_KEY_SIZE ||
-	    !key->data) {
+	if (!session || !key || !key->data ||
+	    (key->size != TICKET_MASTER_KEY_SIZE &&
+	     key->size != TICKET_STEK_WITH_RETIRED_SIZE)) {
 		gnutls_assert();
 		return GNUTLS_E_INVALID_REQUEST;
 	}

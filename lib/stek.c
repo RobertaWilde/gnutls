@@ -59,6 +59,20 @@ static int totp_sha3(gnutls_session_t session, uint64_t t,
 	return GNUTLS_E_SUCCESS;
 }
 
+static int derive_totp_key(gnutls_session_t session, const uint8_t *master,
+			   uint64_t t, uint8_t out[TICKET_MASTER_KEY_SIZE])
+{
+	gnutls_datum_t secret;
+
+	secret.data = (unsigned char *)master;
+	secret.size = TICKET_MASTER_KEY_SIZE;
+
+	if (totp_sha3(session, t, &secret, out) < 0)
+		return gnutls_assert_val(GNUTLS_E_REQUESTED_DATA_NOT_AVAILABLE);
+
+	return GNUTLS_E_SUCCESS;
+}
+
 static uint64_t T(gnutls_session_t session, time_t t)
 {
 	uint64_t numeral = t;
@@ -125,17 +139,14 @@ static void call_rotation_callback(gnutls_session_t session,
 static int rotate(gnutls_session_t session)
 {
 	int64_t t;
-	gnutls_datum_t secret;
 	uint8_t key[TICKET_MASTER_KEY_SIZE];
 
 	/* Do we need to calculate new totp? */
 	t = totp_next(session);
 	if (t > 0) {
-		secret.data = session->key.initial_stek;
-		secret.size = TICKET_MASTER_KEY_SIZE;
-
 		/* Generate next key */
-		if (totp_sha3(session, t, &secret, key) < 0) {
+		if (derive_totp_key(session, session->key.initial_stek, t, key) <
+		    0) {
 			gnutls_assert();
 			return GNUTLS_E_REQUESTED_DATA_NOT_AVAILABLE;
 		}
@@ -159,20 +170,13 @@ static int rotate_back_and_peek(gnutls_session_t session,
 				uint8_t key[TICKET_MASTER_KEY_SIZE])
 {
 	int64_t t;
-	gnutls_datum_t secret;
 
 	/* Get the previous TOTP */
 	t = totp_previous(session);
 	if (t < 0)
 		return gnutls_assert_val(t);
 
-	secret.data = session->key.initial_stek;
-	secret.size = TICKET_MASTER_KEY_SIZE;
-
-	if (totp_sha3(session, t, &secret, key) < 0)
-		return gnutls_assert_val(GNUTLS_E_REQUESTED_DATA_NOT_AVAILABLE);
-
-	return 0;
+	return derive_totp_key(session, session->key.initial_stek, t, key);
 }
 
 /*
@@ -290,17 +294,72 @@ int _gnutls_get_session_ticket_decryption_key(gnutls_session_t session,
 	_gnutls_memory_mark_defined(session->key.previous_ticket_key,
 				    TICKET_MASTER_KEY_SIZE);
 	if ((retval = rotate_back_and_peek(
-		     session, session->key.previous_ticket_key)) < 0) {
+		     session, session->key.previous_ticket_key)) == 0) {
+		if (memeq(ticket_data->data,
+			  &session->key.previous_ticket_key[NAME_POS],
+			  TICKET_KEY_NAME_SIZE)) {
+			key_data = session->key.previous_ticket_key;
+			goto key_found;
+		}
+	} else {
 		_gnutls_memory_mark_undefined(session->key.previous_ticket_key,
 					      TICKET_MASTER_KEY_SIZE);
-		return gnutls_assert_val(retval);
 	}
 
-	if (memeq(ticket_data->data,
-		  &session->key.previous_ticket_key[NAME_POS],
-		  TICKET_KEY_NAME_SIZE)) {
-		key_data = session->key.previous_ticket_key;
-		goto key_found;
+	/*
+	 * The current master key does not match.  Try the retired master
+	 * key, first its current TOTP generation and then its previous
+	 * generation.  A retired key is decrypt-only: it is never used by
+	 * _gnutls_get_session_ticket_encryption_key().
+	 */
+	if (session->key.retired_stek_initialized &&
+	    session->key.totp.last_result != 0) {
+		_gnutls_memory_mark_defined(session->key.retired_ticket_key,
+					    TICKET_MASTER_KEY_SIZE);
+		if (derive_totp_key(session, session->key.retired_stek,
+				    session->key.totp.last_result,
+				    session->key.retired_ticket_key) < 0) {
+			_gnutls_memory_mark_undefined(
+				session->key.retired_ticket_key,
+				TICKET_MASTER_KEY_SIZE);
+			return gnutls_assert_val(
+				GNUTLS_E_REQUESTED_DATA_NOT_AVAILABLE);
+		}
+
+		if (memeq(ticket_data->data,
+			  &session->key.retired_ticket_key[NAME_POS],
+			  TICKET_KEY_NAME_SIZE)) {
+			key_data = session->key.retired_ticket_key;
+			goto key_found;
+		}
+
+		if (session->key.totp.was_rotated &&
+		    session->key.totp.last_result > 1) {
+			_gnutls_memory_mark_defined(
+				session->key.retired_previous_ticket_key,
+				TICKET_MASTER_KEY_SIZE);
+			if (derive_totp_key(
+				    session, session->key.retired_stek,
+				    session->key.totp.last_result - 1,
+				    session->key
+					    .retired_previous_ticket_key) < 0) {
+				_gnutls_memory_mark_undefined(
+					session->key
+						.retired_previous_ticket_key,
+					TICKET_MASTER_KEY_SIZE);
+				return gnutls_assert_val(
+					GNUTLS_E_REQUESTED_DATA_NOT_AVAILABLE);
+			}
+
+			if (memeq(ticket_data->data,
+				  &session->key
+					   .retired_previous_ticket_key[NAME_POS],
+				  TICKET_KEY_NAME_SIZE)) {
+				key_data = session->key
+						   .retired_previous_ticket_key;
+				goto key_found;
+			}
+		}
 	}
 
 	return GNUTLS_E_REQUESTED_DATA_NOT_AVAILABLE;
@@ -324,9 +383,15 @@ key_found:
 
 /*
  * _gnutls_initialize_session_ticket_key_rotation:
- * @key: Initial session ticket key
+ * @key: Initial session ticket key, optionally followed by a retired key
  *
  * Initialize the session ticket key rotation.
+ *
+ * The key may be either a single 64-byte master key, or two 64-byte
+ * master keys where the first is the current generation and the second
+ * is a retired, decrypt-only generation.  The generation management and
+ * retirement can be updated by calling this function again on the same
+ * session.
  *
  * This function will not enable session ticket keys on the server side. That is done
  * with the gnutls_session_ticket_enable_server() function. This function just initializes
@@ -337,17 +402,44 @@ key_found:
 int _gnutls_initialize_session_ticket_key_rotation(gnutls_session_t session,
 						   const gnutls_datum_t *key)
 {
-	if (unlikely(session == NULL || key == NULL))
+	if (unlikely(session == NULL || key == NULL || key->data == NULL))
 		return gnutls_assert_val(GNUTLS_E_INTERNAL_ERROR);
 
-	if (unlikely(session->key.totp.last_result != 0))
+	if (key->size != TICKET_MASTER_KEY_SIZE &&
+	    key->size != TICKET_STEK_WITH_RETIRED_SIZE)
 		return GNUTLS_E_INVALID_REQUEST;
+
+	/* Clear any state belonging to the previous key generation. */
+	gnutls_memset(session->key.session_ticket_key, 0,
+		      TICKET_MASTER_KEY_SIZE);
+	gnutls_memset(session->key.previous_ticket_key, 0,
+		      TICKET_MASTER_KEY_SIZE);
+	gnutls_memset(session->key.retired_ticket_key, 0,
+		      TICKET_MASTER_KEY_SIZE);
+	gnutls_memset(session->key.retired_previous_ticket_key, 0,
+		      TICKET_MASTER_KEY_SIZE);
 
 	_gnutls_memory_mark_defined(session->key.initial_stek,
 				    TICKET_MASTER_KEY_SIZE);
-	memcpy(session->key.initial_stek, key->data, key->size);
+	memcpy(session->key.initial_stek, key->data, TICKET_MASTER_KEY_SIZE);
+
+	if (key->size == TICKET_STEK_WITH_RETIRED_SIZE) {
+		_gnutls_memory_mark_defined(session->key.retired_stek,
+					    TICKET_MASTER_KEY_SIZE);
+		memcpy(session->key.retired_stek,
+		       key->data + TICKET_MASTER_KEY_SIZE,
+		       TICKET_MASTER_KEY_SIZE);
+		session->key.retired_stek_initialized = true;
+	} else {
+		_gnutls_memory_mark_defined(session->key.retired_stek,
+					    TICKET_MASTER_KEY_SIZE);
+		gnutls_memset(session->key.retired_stek, 0,
+			      TICKET_MASTER_KEY_SIZE);
+		session->key.retired_stek_initialized = false;
+	}
 
 	session->key.stek_initialized = true;
+	session->key.totp.last_result = 0;
 	session->key.totp.was_rotated = 0;
 	return 0;
 }
