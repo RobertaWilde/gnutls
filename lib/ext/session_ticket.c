@@ -43,6 +43,7 @@
 #include "dtls.h"
 #include "stek.h"
 #include "db.h"
+#include "session_binding.h"
 
 static int session_ticket_recv_params(gnutls_session_t session,
 				      const uint8_t *data, size_t data_size);
@@ -441,6 +442,16 @@ static int session_ticket_send_params(gnutls_session_t session,
 			return 0;
 
 		if (priv->session_ticket_len > 0) {
+			/* Only present a ticket whose SNI/ALPN binding matches
+			 * this connection.  A mismatch makes us skip the
+			 * extension entirely, so the server falls back to a
+			 * full handshake. */
+			ret = _gnutls_ticket_binding_verify_resumed(session);
+			if (ret < 0) {
+				gnutls_assert();
+				return 0;
+			}
+
 			ret = _gnutls_buffer_append_data(
 				extdata, priv->session_ticket,
 				priv->session_ticket_len);

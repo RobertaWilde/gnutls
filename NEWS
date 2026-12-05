@@ -5,6 +5,18 @@ Copyright (C) 2000-2016 Free Software Foundation, Inc.
 Copyright (C) 2013-2019 Nikos Mavrogiannopoulos
 See the end for copying conditions.
 
+* Version 3.8.15 (unreleased)
+
+** libgnutls: Bind session tickets to their SNI and ALPN values
+   A session ticket (or session database entry) can no longer be used to
+   resume a session for a different server name (SNI) or a different
+   application protocol (ALPN) than the ones negotiated when the ticket was
+   issued.  Tickets now carry SNI and ALPN fingerprints which are checked,
+   one by one, before resumption on both peers.  When a fingerprint does
+   not match, the ticket is discarded and the handshake proceeds as a full
+   handshake instead of being resumed.  Tickets issued by older releases,
+   which contain no binding information, continue to be accepted.
+
 * Version 3.8.14 (released 2026-11-18)
 
 ** libgnutls: Fix crash on certificate list memory allocation failure

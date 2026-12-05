@@ -23,6 +23,7 @@
 #include "auth.h"
 #include "errors.h"
 #include "num.h"
+#include "hello_ext.h"
 #include "ext/alpn.h"
 
 static int _gnutls_alpn_recv_params(gnutls_session_t session,
@@ -31,6 +32,42 @@ static int _gnutls_alpn_send_params(gnutls_session_t session,
 				    gnutls_buffer_st *extdata);
 
 static void _gnutls_alpn_deinit_data(gnutls_ext_priv_data_t priv);
+
+unsigned _gnutls_alpn_matches_resumed(gnutls_session_t session)
+{
+	gnutls_ext_priv_data_t epriv;
+	alpn_ext_st *cur, *resumed;
+
+	if (_gnutls_hello_ext_get_priv(session, GNUTLS_EXTENSION_ALPN,
+				       &epriv) < 0)
+		cur = NULL;
+	else
+		cur = epriv;
+
+	if (_gnutls_hello_ext_get_resumed_priv(session,
+					       GNUTLS_EXTENSION_ALPN,
+					       &epriv) < 0)
+		resumed = NULL;
+	else
+		resumed = epriv;
+
+	/* No ALPN negotiated on either side. */
+	if (cur == NULL && resumed == NULL)
+		return 1;
+
+	/* ALPN used on one side only. */
+	if (cur == NULL || resumed == NULL)
+		return 0;
+
+	if (cur->selected_protocol_size != resumed->selected_protocol_size)
+		return 0;
+
+	if (cur->selected_protocol_size == 0)
+		return 1;
+
+	return memeq(cur->selected_protocol, resumed->selected_protocol,
+		     cur->selected_protocol_size);
+}
 
 const hello_ext_entry_st ext_mod_alpn = {
 	.name = "ALPN",

@@ -1127,6 +1127,15 @@ typedef struct {
 	gnutls_datum_t ticket;
 } tls13_ticket_st;
 
+/* SNI and ALPN fingerprints binding a session ticket to the connection
+ * for which it was issued.  A NULL datum means the value was not
+ * negotiated/advertised.  See session_binding.h.
+ */
+typedef struct {
+	gnutls_datum_t sni;
+	gnutls_datum_t alpn;
+} ticket_binding_st;
+
 /* DTLS session state
  */
 typedef struct {
@@ -1245,6 +1254,10 @@ typedef struct {
 	security_parameters_st resumed_security_parameters;
 	gnutls_datum_t
 		resumption_data; /* copy of input to gnutls_session_set_data() */
+	/* SNI/ALPN fingerprints parsed from the most recently unpacked
+	 * session data; empty for legacy tickets without binding info.
+	 * Freed with _gnutls_ticket_binding_deinit_resumed(). */
+	ticket_binding_st resumed_binding;
 
 	/* These buffers are used in the handshake
 	 * protocol only. freed using _gnutls_handshake_io_buffer_clear();

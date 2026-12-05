@@ -30,6 +30,8 @@
 #include "session_pack.h"
 #include "datum.h"
 #include "ext/server_name.h"
+#include "ext/alpn.h"
+#include "session_binding.h"
 #include <intprops.h>
 
 /**
@@ -293,6 +295,7 @@ int _gnutls_check_resumed_params(gnutls_session_t session)
 {
 	time_t timestamp = gnutls_time(NULL);
 	const version_entry_st *vers;
+	int ret;
 
 	/* check whether the session is expired */
 	if (timestamp - session->internals.resumed_security_parameters.timestamp >
@@ -312,7 +315,18 @@ int _gnutls_check_resumed_params(gnutls_session_t session)
 
 		if (!_gnutls_server_name_matches_resumed(session))
 			return gnutls_assert_val(GNUTLS_E_INVALID_SESSION);
+
+		if (!_gnutls_alpn_matches_resumed(session))
+			return gnutls_assert_val(GNUTLS_E_INVALID_SESSION);
 	}
+
+	/* Verify the SNI/ALPN fingerprints bound to the ticket/session
+	 * state.  Tickets that carry no binding information (issued by
+	 * older releases) are accepted here and remain protected by the
+	 * version-specific checks above. */
+	ret = _gnutls_ticket_binding_verify_resumed(session);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
 
 	return 0;
 }

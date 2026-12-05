@@ -37,4 +37,9 @@ typedef struct {
 
 extern const hello_ext_entry_st ext_mod_alpn;
 
+/* Returns 1 when the ALPN protocol selected in the current handshake
+ * matches the one negotiated in the session being resumed (including
+ * the case where neither side used ALPN). */
+unsigned _gnutls_alpn_matches_resumed(gnutls_session_t session);
+
 #endif /* GNUTLS_LIB_EXT_ALPN_H */

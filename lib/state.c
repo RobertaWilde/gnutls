@@ -52,6 +52,7 @@
 #include <gnutls/dtls.h>
 #include "dtls.h"
 #include "tls13/session_ticket.h"
+#include "session_binding.h"
 #include "ext/cert_types.h"
 #include "locks.h"
 #include "kx.h"
@@ -788,6 +789,7 @@ void gnutls_deinit(gnutls_session_t session)
 	_gnutls_buffer_clear(&session->internals.early_data_presend_buffer);
 
 	_gnutls_free_datum(&session->internals.resumption_data);
+	_gnutls_ticket_binding_deinit_resumed(session);
 	_gnutls_free_datum(&session->internals.dtls.dcookie);
 
 	for (i = 0; i < session->internals.rexts_size; i++)

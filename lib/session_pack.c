@@ -45,6 +45,7 @@
 #include "state.h"
 #include "db.h"
 #include "tls13/session_ticket.h"
+#include "session_binding.h"
 
 static int pack_certificate_auth_info(gnutls_session_t,
 				      gnutls_buffer_st *packed_session);
@@ -172,6 +173,27 @@ int _gnutls_session_pack(gnutls_session_t session,
 		}
 	}
 
+	/* Bind the session state (and every ticket protecting it) to the
+	 * SNI and ALPN values of this connection.  The trailer is optional
+	 * on parsing, so session data produced by older releases remains
+	 * readable. */
+	{
+		ticket_binding_st binding;
+
+		ret = _gnutls_ticket_binding_capture(session, &binding);
+		if (ret < 0) {
+			gnutls_assert();
+			goto fail;
+		}
+
+		ret = _gnutls_ticket_binding_pack(&binding, &sb);
+		_gnutls_ticket_binding_clear(&binding);
+		if (ret < 0) {
+			gnutls_assert();
+			goto fail;
+		}
+	}
+
 	return _gnutls_buffer_to_datum(&sb, packed_session, 0);
 
 fail:
@@ -196,6 +218,9 @@ int _gnutls_session_unpack(gnutls_session_t session,
 		gnutls_assert();
 		return GNUTLS_E_INTERNAL_ERROR;
 	}
+
+	/* Replace any binding previously loaded into the session. */
+	_gnutls_ticket_binding_deinit_resumed(session);
 
 	ret = _gnutls_buffer_append_data(&sb, packed_session->data,
 					 packed_session->size);
@@ -287,10 +312,47 @@ int _gnutls_session_unpack(gnutls_session_t session,
 		}
 	}
 
+	/* Parse the optional SNI/ALPN binding trailer.  Legacy session
+	 * data has no trailer; in that case the binding stays empty and
+	 * the pre-existing resumption checks apply. */
+	{
+		ticket_binding_st binding;
+
+		ret = _gnutls_ticket_binding_parse(&sb, &binding);
+		if (ret < 0) {
+			gnutls_assert();
+			goto error;
+		}
+
+		if (ret > 0) {
+			_gnutls_ticket_binding_deinit_resumed(session);
+
+			ret = _gnutls_set_datum(
+				&session->internals.resumed_binding.sni,
+				binding.sni.data, binding.sni.size);
+			if (ret < 0) {
+				gnutls_assert();
+				goto error;
+			}
+
+			ret = _gnutls_set_datum(
+				&session->internals.resumed_binding.alpn,
+				binding.alpn.data, binding.alpn.size);
+			if (ret < 0) {
+				gnutls_assert();
+				goto error;
+			}
+
+			ret = 0;
+		}
+	}
+
 	ret = 0;
 
 error:
 	_gnutls_buffer_clear(&sb);
+	if (ret < 0)
+		_gnutls_ticket_binding_deinit_resumed(session);
 
 	return ret;
 }

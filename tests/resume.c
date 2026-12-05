@@ -83,6 +83,7 @@ struct params_res {
 	int first_no_ext_master;
 	int second_no_ext_master;
 	int try_alpn;
+	int try_diff_alpn;
 	int try_resumed_data;
 	int try_diff_sni;
 	int try_sni;
@@ -249,6 +250,11 @@ struct params_res resume_tests[] = {
 	  .try_sni = 1,
 	  .try_diff_sni = 1,
 	  .expect_resume = 0 },
+	{ .desc = "try to resume with ticket and different ALPN",
+	  .enable_session_ticket_server = ST_ALL,
+	  .enable_session_ticket_client = ST_ALL,
+	  .try_diff_alpn = 1,
+	  .expect_resume = 0 },
 	{ .desc = "try to resume from db and same SNI",
 	  .enable_db = 1,
 	  .try_sni = 1,
@@ -350,10 +356,17 @@ static void append_alpn(gnutls_session_t session, struct params_res *params,
 	int ret;
 	char str[64];
 
-	if (!params->try_alpn)
+	if (!params->try_alpn && !params->try_diff_alpn)
 		return;
 
-	snprintf(str, sizeof(str), "myproto-%d", alpn_counter);
+	if (params->try_diff_alpn) {
+		/* Every connection offers a distinct protocol, so the ALPN
+		 * fingerprint of the ticket never matches and resumption must
+		 * fall back to a full handshake. */
+		snprintf(str, sizeof(str), "otherproto-%u", alpn_counter);
+	} else {
+		snprintf(str, sizeof(str), "myproto-%d", alpn_counter);
+	}
 
 	protocol.data = (void *)str;
 	protocol.size = strlen(str);
@@ -372,10 +385,13 @@ static void verify_alpn(gnutls_session_t session, struct params_res *params,
 	gnutls_datum_t selected;
 	char str[64];
 
-	if (!params->try_alpn)
+	if (!params->try_alpn && !params->try_diff_alpn)
 		return;
 
-	snprintf(str, sizeof(str), "myproto-%d", alpn_counter);
+	if (params->try_diff_alpn)
+		snprintf(str, sizeof(str), "otherproto-%u", alpn_counter);
+	else
+		snprintf(str, sizeof(str), "myproto-%d", alpn_counter);
 
 	ret = gnutls_alpn_get_selected_protocol(session, &selected);
 	if (ret < 0) {

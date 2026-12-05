@@ -33,6 +33,7 @@
 #include "auth/psk_passwd.h"
 #include "ext/session_ticket.h"
 #include "ext/pre_shared_key.h"
+#include "session_binding.h"
 #include <assert.h>
 
 inline static bool
@@ -506,6 +507,17 @@ static int client_send_params(gnutls_session_t session, gnutls_buffer_t extdata,
 			tls13_ticket_deinit(ticket);
 			ret = gnutls_assert_val(GNUTLS_E_INTERNAL_ERROR);
 			goto cleanup;
+		}
+
+		/* Do not present a ticket whose SNI/ALPN binding does not
+		 * match this connection.  Drop it and continue with a full
+		 * handshake (and any external PSK configured below). */
+		ret = _gnutls_ticket_binding_verify(
+			session, &session->internals.resumed_binding);
+		if (ret < 0) {
+			gnutls_assert();
+			tls13_ticket_deinit(ticket);
+			goto ignore_ticket;
 		}
 
 		prf_res = ticket->prf;
