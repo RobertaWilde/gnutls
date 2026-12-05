@@ -58,6 +58,8 @@ libgnutls_x509_la_SOURCES =	\
 	hostname-verify.c	\
 	sign.c			\
 	verify.c		\
+	client-cert-policy.c	\
+	client-cert-policy.h	\
 	x509.c x509_dn.c	\
 	x509_int.h		\
 	x509_write.c		\

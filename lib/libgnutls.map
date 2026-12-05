@@ -1576,6 +1576,8 @@ GNUTLS_PRIVATE_3_4 {
 	# Internal symbols needed by tests/name-constraints-merge:
 	_gnutls_x509_name_constraints_merge;
 	_gnutls_server_name_set_raw;
+	# needed by tests/x509-client-policy and client-cert-policy-bench:
+	_gnutls_client_cert_validate;
 	# Internal symbols needed by tests/suite/resume-with-stek-expiration
 	_gnutls_set_session_ticket_key_rotation_callback;
 	# Internal symbols needed by tests/virt-time.h

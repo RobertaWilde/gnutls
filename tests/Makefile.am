@@ -180,6 +180,7 @@ ctests += mini-record-2 simple gnutls_hmac_fast set_pkcs12_cred cert certuniquei
 	 mini-emsgsize-dtls chainverify-unsorted mini-overhead tls12-ffdhe \
 	 mini-dtls-heartbeat mini-x509-callbacks key-openssl priorities priorities-groups	\
 	 gnutls_x509_privkey_import gnutls_x509_crt_list_import time x509-server-verify \
+	 x509-client-policy \
 	 sign-verify-ext4 tls-neg-ext4-key resume-lifetime \
 	 mini-dtls-srtp rsa-encrypt-decrypt mini-loss-time gnutls-strcodes \
 	 mini-record mini-dtls-record handshake-timeout mini-record-range \
@@ -626,6 +627,11 @@ endif
 
 check_PROGRAMS = $(cpptests) $(ctests) $(indirect_tests)
 TESTS = $(cpptests) $(ctests) $(dist_check_SCRIPTS)
+
+check_PROGRAMS += client-cert-policy-bench
+client_cert_policy_bench_SOURCES = client-cert-policy-bench.c
+client_cert_policy_bench_LDADD = ../lib/libgnutls.la $(LIBRT)
+TESTS += client-cert-policy-bench
 
 TESTS_ENVIRONMENT +=						\
 	CC="$(CC)"						\

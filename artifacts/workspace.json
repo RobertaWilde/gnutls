@@ -1,0 +1,17 @@
+{
+  "root": "/home/dev/feedback/uid69555",
+  "B": "/home/dev/feedback/uid69555",
+  "sha": "1d1d508f3a5cc25afdb4fcc040bf008e926dfc23",
+  "wslDistro": "Ubuntu-26.04",
+  "source": {
+    "owner": "gnutls",
+    "repo": "gnutls",
+    "sha": "1d1d508f3a5cc25afdb4fcc040bf008e926dfc23"
+  },
+  "fork": {
+    "owner": "RobertaWilde",
+    "repo": "gnutls",
+    "cloneUrl": "https://github.com/RobertaWilde/gnutls.git"
+  },
+  "at": "2026-12-05T19:05:16.411Z"
+}

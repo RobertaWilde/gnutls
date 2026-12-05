@@ -352,6 +352,7 @@ tests/cipher-alignment
 tests/cipher-padding
 tests/ciphersuite-name
 tests/client
+tests/client-cert-policy-bench
 tests/client-fastopen
 tests/client-sign-md5-rep
 tests/client_dsa_key
@@ -929,6 +930,7 @@ tests/windows/cng-windows
 tests/x509-cert-callback
 tests/x509-cert-callback-legacy
 tests/x509-cert-callback-ocsp
+tests/x509-client-policy
 tests/x509-crt-list-import-url.config.db/
 tests/x509-dn
 tests/x509-dn-decode

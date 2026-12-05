@@ -39,6 +39,7 @@
 #include "x509.h"
 #include "hello_ext.h"
 #include "x509/ocsp.h"
+#include "x509/client-cert-policy.h"
 
 /**
  * gnutls_certificate_get_ours:
@@ -613,6 +614,21 @@ skip_ocsp:
 		return ret;
 	}
 
+	if (session->security_parameters.entity == GNUTLS_SERVER) {
+		_gnutls_client_cert_result_t policy_result;
+		int policy_ret;
+
+		policy_ret = _gnutls_client_cert_validate(
+			peer_certificate_list[0], NULL, &policy_result);
+		if (policy_ret < 0) {
+			gnutls_assert();
+			CLEAR_CERTS;
+			return policy_ret;
+		}
+
+		*status |= policy_result.status;
+	}
+
 	CLEAR_CERTS;
 
 	*status |= ocsp_status;
@@ -636,6 +652,18 @@ skip_ocsp:
  * This function will take into account the stapled OCSP responses sent by the server,
  * as well as the following X.509 certificate extensions: Name Constraints,
  * Key Usage, and Basic Constraints (pathlen).
+ *
+ * When @session is a server session verifying a client certificate, the end
+ * certificate is also checked against the mandatory client authentication
+ * policy: its Extended Key Usage must contain clientAuth
+ * (%GNUTLS_KP_TLS_WWW_CLIENT), its Subject Alternative Name extension must
+ * contain at least one identity, and Basic Constraints must not assert the
+ * CA bit. A missing or mismatching EKU sets
+ * %GNUTLS_CERT_PURPOSE_MISMATCH, an empty or mismatching SAN sets
+ * %GNUTLS_CERT_UNEXPECTED_OWNER, and a CA certificate used as a leaf sets
+ * %GNUTLS_CERT_SIGNER_CONSTRAINTS_FAILURE; each also sets
+ * %GNUTLS_CERT_INVALID. The checks are evaluated independently so that all
+ * policy failures are reported in @status.
  *
  * Note that you must also check the peer's name in order to check if
  * the verified certificate belongs to the actual peer, see gnutls_x509_crt_check_hostname(),
@@ -741,6 +769,10 @@ int gnutls_certificate_verify_peers3(gnutls_session_t session,
  * usage PKIX extension, it will be required to be have the provided key purpose
  * or be marked for any purpose, otherwise verification status will have the
  * %GNUTLS_CERT_SIGNER_CONSTRAINTS_FAILURE flag set.
+ *
+ * For a server session verifying a client certificate, the mandatory client
+ * authentication policy described for gnutls_certificate_verify_peers2() is
+ * applied in addition to the typed data checks.
  *
  * To avoid denial of service attacks, a default upper limit on the
  * certificate chain size is set. To override it use
