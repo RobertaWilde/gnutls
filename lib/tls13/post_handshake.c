@@ -33,6 +33,7 @@
 #include "mbuffers.h"
 #include "kx.h"
 #include "handshake.h"
+#include "handshake-transcript.h"
 #include "num.h"
 #include "hash_int.h"
 #include "db.h"
@@ -90,6 +91,14 @@ static int _gnutls13_reauth_client(gnutls_session_t session)
 			&session->internals.handshake_hash_buffer,
 			session->internals.reauth_buffer.data,
 			session->internals.reauth_buffer.length);
+		if (ret < 0)
+			return gnutls_assert_val(ret);
+
+		_gnutls_handshake_transcript_reset(session);
+		ret = _gnutls_handshake_transcript_add(
+			session, GNUTLS_HANDSHAKE_CERTIFICATE_REQUEST,
+			GNUTLS_HANDSHAKE_TRANSCRIPT_DIR_RECV, 0,
+			session->internals.handshake_hash_buffer.length);
 		if (ret < 0)
 			return gnutls_assert_val(ret);
 
@@ -162,6 +171,14 @@ static int _gnutls13_reauth_server(gnutls_session_t session)
 			&session->internals.handshake_hash_buffer,
 			session->internals.post_handshake_hash_buffer.data,
 			session->internals.post_handshake_hash_buffer.length);
+		if (ret < 0)
+			return gnutls_assert_val(ret);
+
+		_gnutls_handshake_transcript_reset(session);
+		ret = _gnutls_handshake_transcript_add(
+			session, GNUTLS_HANDSHAKE_CERTIFICATE_REQUEST,
+			GNUTLS_HANDSHAKE_TRANSCRIPT_DIR_SENT, 0,
+			session->internals.handshake_hash_buffer.length);
 		if (ret < 0)
 			return gnutls_assert_val(ret);
 

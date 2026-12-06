@@ -1491,6 +1491,15 @@ GNUTLS_3_8_14
 	*;
 } GNUTLS_3_8_13;
 
+GNUTLS_3_8_15
+{
+ global:
+    gnutls_session_get_handshake_transcript_info;
+    gnutls_session_verify_handshake_transcript;
+ local:
+	*;
+} GNUTLS_3_8_14;
+
 GNUTLS_FIPS140_3_4 {
   global:
 	gnutls_cipher_self_test;
@@ -1612,4 +1621,8 @@ GNUTLS_PRIVATE_3_4 {
 	_gnutls_miller_rabin_enhanced;
 	# needed by tests/rsa-validate
 	_gnutls_rsa_validate_sp800_56b_r2_public;
+	# needed by tests/handshake-transcript
+	_gnutls_handshake_transcript_start;
+	_gnutls_handshake_transcript_add;
+	_gnutls_handshake_transcript_validate;
 } GNUTLS_3_4;

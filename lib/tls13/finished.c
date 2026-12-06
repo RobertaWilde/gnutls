@@ -23,6 +23,7 @@
 #include "gnutls_int.h"
 #include "errors.h"
 #include "handshake.h"
+#include "handshake-transcript.h"
 #include "tls13/finished.h"
 #include "mem.h"
 #include "mbuffers.h"
@@ -65,6 +66,10 @@ int _gnutls13_recv_finished(gnutls_session_t session)
 	if (unlikely(session->security_parameters.prf == NULL))
 		return gnutls_assert_val(GNUTLS_E_INTERNAL_ERROR);
 
+	ret = _gnutls_handshake_transcript_validate(session);
+	if (ret < 0)
+		return ret;
+
 	hash_size = session->security_parameters.prf->output_size;
 
 	if (!session->internals.initial_negotiation_completed) {
@@ -94,14 +99,26 @@ int _gnutls13_recv_finished(gnutls_session_t session)
 
 	if (buf.length != hash_size) {
 		gnutls_assert();
+		_gnutls_handshake_transcript_mark_mismatch(
+			session,
+			GNUTLS_HANDSHAKE_TRANSCRIPT_MISMATCH_DIGEST_LENGTH);
 		ret = GNUTLS_E_UNEXPECTED_PACKET_LENGTH;
 		goto cleanup;
 	}
+
+	ret = _gnutls_handshake_transcript_validate(session);
+	if (ret < 0) {
+		gnutls_assert();
+		goto cleanup;
+	}
+
 #if defined(FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION)
 #warning This is unsafe for production builds
 #else
 	if (gnutls_memcmp(verifier, buf.data, buf.length) != 0) {
 		gnutls_assert();
+		_gnutls_handshake_transcript_mark_mismatch(
+			session, GNUTLS_HANDSHAKE_TRANSCRIPT_MISMATCH_CONTENT);
 		ret = GNUTLS_E_ERROR_IN_FINISHED_PACKET;
 		goto cleanup;
 	}
@@ -116,7 +133,7 @@ cleanup:
 
 int _gnutls13_send_finished(gnutls_session_t session, unsigned again)
 {
-	int ret;
+	int ret, sret;
 	uint8_t verifier[MAX_HASH_SIZE];
 	mbuffer_st *bufel = NULL;
 	const uint8_t *base_key;
@@ -125,6 +142,12 @@ int _gnutls13_send_finished(gnutls_session_t session, unsigned again)
 	if (again == 0) {
 		if (unlikely(session->security_parameters.prf == NULL))
 			return gnutls_assert_val(GNUTLS_E_INTERNAL_ERROR);
+
+		ret = _gnutls_handshake_transcript_validate(session);
+		if (ret < 0) {
+			gnutls_assert();
+			goto cleanup;
+		}
 
 		hash_size = session->security_parameters.prf->output_size;
 
@@ -164,8 +187,11 @@ int _gnutls13_send_finished(gnutls_session_t session, unsigned again)
 		}
 	}
 
-	return _gnutls_send_handshake(session, bufel,
-				      GNUTLS_HANDSHAKE_FINISHED);
+	sret = _gnutls_send_handshake(session, bufel, GNUTLS_HANDSHAKE_FINISHED);
+	ret = _gnutls_handshake_transcript_validate(session);
+	if (ret < 0)
+		return ret;
+	return sret;
 
 cleanup:
 	_mbuffer_xfree(&bufel);

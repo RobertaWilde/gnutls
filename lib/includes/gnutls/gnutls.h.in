@@ -1293,6 +1293,64 @@ typedef struct {
 	unsigned int size;
 } gnutls_datum_t;
 
+#define GNUTLS_HANDSHAKE_TRANSCRIPT_DIGEST_SIZE 32
+
+/**
+ * gnutls_handshake_transcript_status_t:
+ * @GNUTLS_HANDSHAKE_TRANSCRIPT_UNCHECKED: The transcript has not been checked yet.
+ * @GNUTLS_HANDSHAKE_TRANSCRIPT_MATCH: The recorded transcript and its digest match.
+ * @GNUTLS_HANDSHAKE_TRANSCRIPT_MISMATCH_REORDER: Handshake messages were reordered.
+ * @GNUTLS_HANDSHAKE_TRANSCRIPT_MISMATCH_MISSING: One or more handshake messages are missing.
+ * @GNUTLS_HANDSHAKE_TRANSCRIPT_MISMATCH_DUPLICATE: One or more handshake messages are duplicated.
+ * @GNUTLS_HANDSHAKE_TRANSCRIPT_MISMATCH_CONTENT: The transcript bytes or digest differ.
+ * @GNUTLS_HANDSHAKE_TRANSCRIPT_MISMATCH_DIGEST_LENGTH: The supplied digest has an invalid length.
+ *
+ * Result of a handshake transcript digest comparison.
+ *
+ * Since: 3.8.15
+ */
+typedef enum {
+	GNUTLS_HANDSHAKE_TRANSCRIPT_UNCHECKED = 0,
+	GNUTLS_HANDSHAKE_TRANSCRIPT_MATCH = 1,
+	GNUTLS_HANDSHAKE_TRANSCRIPT_MISMATCH_REORDER = -1,
+	GNUTLS_HANDSHAKE_TRANSCRIPT_MISMATCH_MISSING = -2,
+	GNUTLS_HANDSHAKE_TRANSCRIPT_MISMATCH_DUPLICATE = -3,
+	GNUTLS_HANDSHAKE_TRANSCRIPT_MISMATCH_CONTENT = -4,
+	GNUTLS_HANDSHAKE_TRANSCRIPT_MISMATCH_DIGEST_LENGTH = -5
+} gnutls_handshake_transcript_status_t;
+
+/**
+ * gnutls_handshake_transcript_info_t:
+ * @handshake: The handshake sequence number on this session.
+ * @seen_messages: The number of handshake messages included in the transcript.
+ * @seen_bytes: The number of transcript bytes included in the digest.
+ * @digest_algorithm: The digest algorithm used by the transcript record.
+ * @digest_size: The length of @digest in bytes.
+ * @digest: The handshake transcript digest.
+ * @comparison_result: The transcript comparison result.
+ * @mismatch_message: The zero-based message index of the first mismatch.
+ * @mismatch_offset: The byte offset in the transcript of the first mismatch.
+ * @mismatch_type: The handshake message type at the first mismatch.
+ *
+ * A handshake transcript record containing the handshake sequence, the
+ * messages seen, the transcript digest, and the result of comparing the
+ * recorded transcript with the transcript used by the session.
+ *
+ * Since: 3.8.15
+ */
+typedef struct {
+	unsigned int handshake;
+	unsigned int seen_messages;
+	unsigned int seen_bytes;
+	gnutls_digest_algorithm_t digest_algorithm;
+	unsigned int digest_size;
+	unsigned char digest[64];
+	gnutls_handshake_transcript_status_t comparison_result;
+	unsigned int mismatch_message;
+	unsigned int mismatch_offset;
+	gnutls_handshake_description_t mismatch_type;
+} gnutls_handshake_transcript_info_t;
+
 typedef struct gnutls_library_config_st {
 	const char *name;
 	const char *value;
@@ -1512,6 +1570,12 @@ gnutls_handshake_description_t
 gnutls_handshake_get_last_out(gnutls_session_t session);
 gnutls_handshake_description_t
 gnutls_handshake_get_last_in(gnutls_session_t session);
+
+int gnutls_session_get_handshake_transcript_info(
+	gnutls_session_t session, gnutls_handshake_transcript_info_t *info);
+int gnutls_session_verify_handshake_transcript(
+	gnutls_session_t session, const gnutls_datum_t *expected_digest,
+	gnutls_handshake_transcript_info_t *info);
 
 /* Record layer functions.
  */

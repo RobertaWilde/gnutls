@@ -33,6 +33,7 @@
 #include "mbuffers.h"
 #include "kx.h"
 #include "handshake.h"
+#include "handshake-transcript.h"
 #include "num.h"
 #include "hash_int.h"
 #include "db.h"
@@ -238,6 +239,14 @@ static int generate_non_auth_rms_keys(gnutls_session_t session)
 	if (ret < 0)
 		return gnutls_assert_val(ret);
 
+	ret = _gnutls_handshake_transcript_add(
+		session, GNUTLS_HANDSHAKE_FINISHED,
+		GNUTLS_HANDSHAKE_TRANSCRIPT_DIR_SENT, spos,
+		TLS_HANDSHAKE_HEADER_SIZE +
+			session->security_parameters.prf->output_size);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
+
 	ret = _tls13_derive_secret(
 		session, RMS_MASTER_LABEL, sizeof(RMS_MASTER_LABEL) - 1,
 		session->internals.handshake_hash_buffer.data,
@@ -248,6 +257,9 @@ static int generate_non_auth_rms_keys(gnutls_session_t session)
 		return gnutls_assert_val(ret);
 
 	session->internals.handshake_hash_buffer.length = spos;
+	ret = _gnutls_handshake_transcript_truncate(session, spos);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
 
 	return 0;
 }

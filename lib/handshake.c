@@ -34,6 +34,7 @@
 #include "mbuffers.h"
 #include "kx.h"
 #include "handshake.h"
+#include "handshake-transcript.h"
 #include "num.h"
 #include "hash_int.h"
 #include "db.h"
@@ -135,10 +136,17 @@ int _gnutls13_handshake_hash_buffers_synth(gnutls_session_t session,
 		return gnutls_assert_val(ret);
 
 	handshake_hash_buffer_reset(session);
+	_gnutls_handshake_transcript_reset(session);
 
 	ret = _gnutls_buffer_append_data(
 		&session->internals.handshake_hash_buffer, hdata,
 		prf->output_size + 4);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
+
+	ret = _gnutls_handshake_transcript_add(
+		session, GNUTLS_HANDSHAKE_CHANGE_CIPHER_SPEC,
+		GNUTLS_HANDSHAKE_TRANSCRIPT_DIR_RECV, 0, prf->output_size + 4);
 	if (ret < 0)
 		return gnutls_assert_val(ret);
 
@@ -953,11 +961,17 @@ int _gnutls_send_finished(gnutls_session_t session, int again)
 {
 	mbuffer_st *bufel;
 	uint8_t *data;
-	int ret;
+	int ret, sret;
 	size_t vdata_size = 0;
 	const version_entry_st *vers;
 
 	if (again == 0) {
+		ret = _gnutls_handshake_transcript_validate(session);
+		if (ret < 0) {
+			gnutls_assert();
+			return ret;
+		}
+
 		bufel = _gnutls_handshake_alloc(session, MAX_VERIFY_DATA_SIZE);
 		if (bufel == NULL) {
 			gnutls_assert();
@@ -1018,7 +1032,12 @@ int _gnutls_send_finished(gnutls_session_t session, int again)
 					     GNUTLS_HANDSHAKE_FINISHED);
 	}
 
-	return ret;
+	sret = ret;
+	ret = _gnutls_handshake_transcript_validate(session);
+	if (ret < 0)
+		return ret;
+
+	return sret;
 }
 
 /* This is to be called after sending our finished message. If everything
@@ -1055,7 +1074,16 @@ int _gnutls_recv_finished(gnutls_session_t session)
 
 	if (vrfy_size != data_size) {
 		gnutls_assert();
+		_gnutls_handshake_transcript_mark_mismatch(
+			session,
+			GNUTLS_HANDSHAKE_TRANSCRIPT_MISMATCH_DIGEST_LENGTH);
 		ret = GNUTLS_E_ERROR_IN_FINISHED_PACKET;
+		goto cleanup;
+	}
+
+	ret = _gnutls_handshake_transcript_validate(session);
+	if (ret < 0) {
+		gnutls_assert();
 		goto cleanup;
 	}
 
@@ -1084,6 +1112,8 @@ int _gnutls_recv_finished(gnutls_session_t session)
 #else
 	if (!memeq(vrfy, data, data_size)) {
 		gnutls_assert();
+		_gnutls_handshake_transcript_mark_mismatch(
+			session, GNUTLS_HANDSHAKE_TRANSCRIPT_MISMATCH_CONTENT);
 		ret = GNUTLS_E_ERROR_IN_FINISHED_PACKET;
 		goto cleanup;
 	}
@@ -1487,6 +1517,7 @@ static int handshake_hash_add_recvd(gnutls_session_t session,
 				    uint8_t *dataptr, uint32_t datalen)
 {
 	int ret;
+	size_t old_length;
 	const version_entry_st *vers = get_version(session);
 
 	if (unlikely(vers == NULL))
@@ -1501,6 +1532,7 @@ static int handshake_hash_add_recvd(gnutls_session_t session,
 
 	session->internals.handshake_hash_buffer_prev_len =
 		session->internals.handshake_hash_buffer.length;
+	old_length = session->internals.handshake_hash_buffer.length;
 
 	if (vers->id != GNUTLS_DTLS0_9) {
 		ret = _gnutls_buffer_append_data(
@@ -1516,6 +1548,13 @@ static int handshake_hash_add_recvd(gnutls_session_t session,
 		if (ret < 0)
 			return gnutls_assert_val(ret);
 	}
+
+	ret = _gnutls_handshake_transcript_add(
+		session, recv_type, GNUTLS_HANDSHAKE_TRANSCRIPT_DIR_RECV,
+		old_length, session->internals.handshake_hash_buffer.length -
+			    old_length);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
 
 	/* save the size until client KX. That is because the TLS
 	 * session hash is calculated up to this message.
@@ -1545,6 +1584,7 @@ static int handshake_hash_add_sent(gnutls_session_t session,
 				   uint8_t *dataptr, uint32_t datalen)
 {
 	int ret;
+	size_t old_length;
 	const version_entry_st *vers = get_version(session);
 
 	if (unlikely(vers == NULL))
@@ -1568,8 +1608,16 @@ static int handshake_hash_add_sent(gnutls_session_t session,
 			return 0;
 	}
 
+	old_length = session->internals.handshake_hash_buffer.length;
 	ret = _gnutls_buffer_append_data(
 		&session->internals.handshake_hash_buffer, dataptr, datalen);
+	if (ret < 0)
+		return gnutls_assert_val(ret);
+
+	ret = _gnutls_handshake_transcript_add(
+		session, type, GNUTLS_HANDSHAKE_TRANSCRIPT_DIR_SENT,
+		old_length, session->internals.handshake_hash_buffer.length -
+			    old_length);
 	if (ret < 0)
 		return gnutls_assert_val(ret);
 
@@ -2843,6 +2891,10 @@ int gnutls_handshake(gnutls_session_t session)
 		unsigned int tmo_ms;
 		struct timespec *end;
 		struct timespec *start;
+
+		ret = _gnutls_handshake_transcript_start(session);
+		if (ret < 0)
+			return gnutls_assert_val(ret);
 
 		/* first call */
 		if (session->internals.priorities == NULL ||

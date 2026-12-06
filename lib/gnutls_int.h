@@ -1187,6 +1187,7 @@ typedef struct {
 	gnutls_buffer_st
 		handshake_hash_buffer; /* used to keep the last received handshake
 						 * message */
+	struct handshake_transcript_st *handshake_transcript;
 
 	bool resumable; /* if we can resume that session */
 

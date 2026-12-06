@@ -66,7 +66,7 @@ SRP_COBJECTS = srp.c
 PSK_COBJECTS = psk.c
 
 COBJECTS = range.c record.c compress.c debug.c cipher.c gthreads.h handshake-tls13.c \
-	mbuffers.c buffers.c handshake.c errors.c dh.c kx.c cipher-cbc.c \
+	mbuffers.c buffers.c handshake.c handshake-transcript.c errors.c dh.c kx.c cipher-cbc.c \
 	priority.c hash_int.c cipher_int.c session.c db.c x509_b64.c	\
 	hello_ext.c auth.c sslv2_compat.c datum.c session_pack.c mpi.c \
 	pk.c cert-cred.c global.c constate.c anon_cred.c pkix_asn1_tab.c gnutls_asn1_tab.c	\
@@ -188,7 +188,7 @@ endif
 
 HFILES = abstract_int.h debug.h compress.h cipher.h	 \
 	buffers.h errors.h gnutls_int.h dtls.h	 \
-	handshake.h num.h algorithms.h		 \
+	handshake.h handshake-transcript.h num.h algorithms.h		 \
 	dh.h kx.h hash_int.h cipher_int.h	 \
 	db.h auth.h hello_ext.h	handshake-defs.h \
 	x509_b64.h sslv2_compat.h datum.h \

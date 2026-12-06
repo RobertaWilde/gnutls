@@ -35,6 +35,7 @@
 #include "db.h"
 #include "record.h"
 #include "handshake.h"
+#include "handshake-transcript.h"
 #include "dh.h"
 #include "buffers.h"
 #include "mbuffers.h"
@@ -774,6 +775,7 @@ void gnutls_deinit(gnutls_session_t session)
 
 	_gnutls_buffer_clear(&session->internals.handshake_hash_buffer);
 	_gnutls_buffer_clear(&session->internals.post_handshake_hash_buffer);
+	_gnutls_handshake_transcript_deinit(session);
 	_gnutls_buffer_clear(&session->internals.hb_remote_data);
 	_gnutls_buffer_clear(&session->internals.hb_local_data);
 	_gnutls_buffer_clear(&session->internals.record_presend_buffer);

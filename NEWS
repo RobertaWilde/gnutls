@@ -5,6 +5,14 @@ Copyright (C) 2000-2016 Free Software Foundation, Inc.
 Copyright (C) 2013-2019 Nikos Mavrogiannopoulos
 See the end for copying conditions.
 
+* Version 3.8.15 (unreleased)
+
+** libgnutls: Verify the handshake transcript digest before completing a handshake
+   Each handshake now keeps a record of the messages seen, a SHA-256 transcript
+   digest, and the result of comparing the recorded transcript with the bytes
+   used by the session. Reordered, missing, duplicated, or otherwise modified
+   handshake messages are localized and abort the handshake before completion.
+
 * Version 3.8.14 (released 2026-11-18)
 
 ** libgnutls: Fix crash on certificate list memory allocation failure
