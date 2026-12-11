@@ -26,6 +26,7 @@
 #include "errors.h"
 #include "dh.h"
 #include "state.h"
+#include "negotiation.h"
 #include "x509/common.h"
 #include "auth/cert.h"
 #include "auth/anon.h"
@@ -1631,6 +1632,8 @@ int _gnutls_get_client_ciphersuites(gnutls_session_t session,
 	if (vmax == NULL)
 		return gnutls_assert_val(GNUTLS_E_NO_PRIORITIES_WERE_SET);
 
+	_gnutls_negotiation_reset_offers(session);
+
 	for (j = 0; j < session->internals.priorities->cs.size; j++) {
 		CLIENT_VERSION_CHECK(
 			vmin, vmax, session->internals.priorities->cs.entry[j]);
@@ -1659,6 +1662,9 @@ int _gnutls_get_client_ciphersuites(gnutls_session_t session,
 		cipher_suites[cipher_suites_size + 1] =
 			session->internals.priorities->cs.entry[j]->id[1];
 		cipher_suites_size += 2;
+		_gnutls_negotiation_note_offer(
+			session,
+			session->internals.priorities->cs.entry[j]->id);
 
 		if (cipher_suites_size >= MAX_CIPHERSUITE_SIZE * 2)
 			break;

@@ -998,6 +998,48 @@ typedef struct ciphersuite_list_st {
 	unsigned int size;
 } ciphersuite_list_st;
 
+#define GNUTLS_NEGOTIATION_MAX_OFFERS MAX_CIPHERSUITE_SIZE
+#define GNUTLS_NEGOTIATION_FINGERPRINT_SIZE 32
+
+typedef enum {
+	GNUTLS_NEGOTIATION_EMPTY = 0,
+	GNUTLS_NEGOTIATION_SELECTED,
+	GNUTLS_NEGOTIATION_REJECTED
+} negotiation_state_t;
+
+/*
+ * A compact, session-local record of the public parameters selected by a
+ * handshake.  Algorithm names point to immutable tables; textual failure
+ * fields are copied so attribution survives handshake-state clearing.
+ */
+typedef struct negotiation_record_st {
+	negotiation_state_t state;
+	unsigned int role;
+	unsigned int handshake_id;
+	unsigned int protocol_version;
+	uint16_t cipher_suite;
+	const char *cipher_suite_name;
+	int cipher_algorithm;
+	const char *cipher_name;
+	int mac_algorithm;
+	const char *mac_name;
+	int kx_algorithm;
+	const char *kx_name;
+	uint16_t group_tls_id;
+	const char *group_name;
+	unsigned int signature_algorithm;
+	const char *signature_name;
+	unsigned int compression;
+	int error_code;
+	char parameter[32];
+	char expected_value[64];
+	char observed_value[64];
+	char reason[160];
+	uint8_t fingerprint[GNUTLS_NEGOTIATION_FINGERPRINT_SIZE];
+	unsigned int offered_count;
+	uint16_t offered_suites[GNUTLS_NEGOTIATION_MAX_OFFERS];
+} negotiation_record_st;
+
 typedef struct group_list_st {
 	const gnutls_group_entry_st *entry[MAX_ALGOS];
 	unsigned int size;
@@ -1644,6 +1686,7 @@ typedef struct {
 
 	/* If you add anything here, check _gnutls_handshake_internal_state_clear().
 	 */
+	negotiation_record_st negotiation;
 } internals_st;
 
 /* Maximum number of epochs we keep around. */

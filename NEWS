@@ -16,6 +16,16 @@ See the end for copying conditions.
    The receive timeout set with gnutls_record_set_timeout() applies.
    Contributed by Pavel Lavrukhin (!2172).
 
+** libgnutls: Add parameter-level negotiation assurance records
+   Handshakes now maintain a canonical record of the negotiated protocol
+   version, cipher suite, algorithms, group, signature algorithm and
+   compression method, including a SHA-256 fingerprint of the public
+   parameter tuple.  Structured audit events are emitted when a suite is
+   selected or rejected, and ServerHello cipher suites are checked against
+   the corresponding ClientHello offer.  This makes repeated handshakes
+   under one configuration directly comparable and attributes downgrade or
+   forgery failures to the affected parameter.
+
 * Version 3.8.14 (released 2026-11-18)
 
 ** libgnutls: Fix crash on certificate list memory allocation failure

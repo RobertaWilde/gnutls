@@ -60,6 +60,7 @@
 #include "locks.h"
 #include "system/ktls.h"
 #include "audit.h"
+#include "negotiation.h"
 
 static int check_if_null_comp_present(gnutls_session_t session, uint8_t *data,
 				      size_t len);
@@ -266,18 +267,38 @@ static int _gnutls_set_server_random(gnutls_session_t session,
 		    memeq(&session->security_parameters
 				   .server_random[GNUTLS_RANDOM_SIZE - 8],
 			  "\x44\x4F\x57\x4E\x47\x52\x44\x01", 8)) {
-			_gnutls_audit_log(
-				session,
-				"Detected downgrade to TLS 1.2 from TLS 1.3\n");
+			char expected[32];
+			char observed[64];
+
+			snprintf(expected, sizeof(expected), "%s",
+				 gnutls_protocol_get_name(max->id));
+			snprintf(observed, sizeof(observed),
+				 "%s with DOWNGRD marker 01",
+				 gnutls_protocol_get_name(vers->id));
+			_gnutls_negotiation_reject(
+				session, "protocol_version.downgrade_sentinel",
+				expected, observed,
+				GNUTLS_E_RECEIVED_ILLEGAL_PARAMETER,
+				"Server random contains a TLS 1.3 downgrade marker");
 			return gnutls_assert_val(
 				GNUTLS_E_RECEIVED_ILLEGAL_PARAMETER);
 		} else if (vers->id <= GNUTLS_TLS1_1 &&
 			   memeq(&session->security_parameters
 					  .server_random[GNUTLS_RANDOM_SIZE - 8],
 				 "\x44\x4F\x57\x4E\x47\x52\x44\x00", 8)) {
-			_gnutls_audit_log(
-				session,
-				"Detected downgrade to TLS 1.1 or earlier from TLS 1.3\n");
+			char expected[32];
+			char observed[64];
+
+			snprintf(expected, sizeof(expected), "%s",
+				 gnutls_protocol_get_name(max->id));
+			snprintf(observed, sizeof(observed),
+				 "%s with DOWNGRD marker 00",
+				 gnutls_protocol_get_name(vers->id));
+			_gnutls_negotiation_reject(
+				session, "protocol_version.downgrade_sentinel",
+				expected, observed,
+				GNUTLS_E_RECEIVED_ILLEGAL_PARAMETER,
+				"Server random contains a TLS 1.3-or-later downgrade marker");
 			return gnutls_assert_val(
 				GNUTLS_E_RECEIVED_ILLEGAL_PARAMETER);
 		}
@@ -1130,6 +1151,7 @@ int _gnutls_server_select_suite(gnutls_session_t session, uint8_t *data,
 	const version_entry_st *vers = get_version(session);
 
 	peer_clist.size = 0;
+	_gnutls_negotiation_note_offer_list(session, data, datalen);
 
 	for (i = 0; i < datalen; i += 2) {
 		/* we support the TLS renegotiation SCSV, even if we are
@@ -1159,8 +1181,23 @@ int _gnutls_server_select_suite(gnutls_session_t session, uint8_t *data,
 					      session);
 
 			if (vers != max)
-				return gnutls_assert_val(
-					GNUTLS_E_INAPPROPRIATE_FALLBACK);
+				{
+					char expected[32];
+					char observed[32];
+
+					snprintf(expected, sizeof(expected), "%s",
+						 gnutls_protocol_get_name(max->id));
+					snprintf(observed, sizeof(observed), "%s",
+						 gnutls_protocol_get_name(vers->id));
+					_gnutls_negotiation_reject(
+						session,
+						"fallback_scsv.protocol_version",
+						expected, observed,
+						GNUTLS_E_INAPPROPRIATE_FALLBACK,
+						"Fallback SCSV was received below the highest configured version");
+					return gnutls_assert_val(
+						GNUTLS_E_INAPPROPRIATE_FALLBACK);
+				}
 		} else if (!scsv_only) {
 			if (peer_clist.size < MAX_CIPHERSUITE_SIZE) {
 				peer_clist.entry[peer_clist.size] =
@@ -1177,6 +1214,18 @@ int _gnutls_server_select_suite(gnutls_session_t session, uint8_t *data,
 	ret = _gnutls_figure_common_ciphersuite(session, &peer_clist,
 						&selected);
 	if (ret < 0) {
+		char expected[64];
+		char observed[64];
+
+		snprintf(expected, sizeof(expected),
+			 "priority_cipher_suites=%u",
+			 session->internals.priorities->cs.size);
+		snprintf(observed, sizeof(observed),
+			 "client_hello_cipher_suites=%u",
+			 session->internals.negotiation.offered_count);
+		_gnutls_negotiation_reject(
+			session, "cipher_suite.common", expected, observed,
+			ret, "No cipher suite is supported by both peers");
 		return gnutls_assert_val(ret);
 	}
 
@@ -1211,6 +1260,8 @@ int _gnutls_server_select_suite(gnutls_session_t session, uint8_t *data,
 			return GNUTLS_E_INTERNAL_ERROR;
 		}
 	}
+
+	_gnutls_negotiation_selected(session, vers, selected);
 
 	return 0;
 }
@@ -1801,11 +1852,20 @@ static int set_client_ciphersuite(gnutls_session_t session, uint8_t suite[2])
 	}
 
 	if (!selected) {
+		char observed[8];
+
 		gnutls_assert();
 		_gnutls_handshake_log(
 			"HSK[%p]: unsupported cipher suite %.2X.%.2X was negotiated\n",
 			session, (unsigned int)suite[0],
 			(unsigned int)suite[1]);
+		snprintf(observed, sizeof(observed), "0x%02x%02x",
+			 (unsigned int)suite[0], (unsigned int)suite[1]);
+		_gnutls_negotiation_reject(
+			session, "cipher_suite",
+			"configured priority cipher suites", observed,
+			GNUTLS_E_UNKNOWN_CIPHER_SUITE,
+			"ServerHello selected a cipher suite absent from the local priority configuration");
 		return GNUTLS_E_UNKNOWN_CIPHER_SUITE;
 	}
 
@@ -2046,16 +2106,63 @@ static int read_server_hello(gnutls_session_t session, uint8_t *data,
 		return ret;
 	}
 
+	if (!_gnutls_negotiation_offer_contains(
+		    session, (uint16_t)((cs_pos[0] << 8) | cs_pos[1]))) {
+		char observed[8];
+
+		snprintf(observed, sizeof(observed), "0x%02x%02x",
+			 (unsigned int)cs_pos[0], (unsigned int)cs_pos[1]);
+		_gnutls_negotiation_reject(
+			session, "cipher_suite.offer_binding",
+			"cipher suite present in ClientHello", observed,
+			GNUTLS_E_RECEIVED_ILLEGAL_PARAMETER,
+			"ServerHello cipher suite was not present in the client offer");
+		return gnutls_assert_val(
+			GNUTLS_E_RECEIVED_ILLEGAL_PARAMETER);
+	}
+
 	if (session->internals.hsk_flags & HSK_HRR_RECEIVED) {
 		/* check if ciphersuite matches */
 		if (!memeq(cs_pos, session->internals.hrr_cs, 2))
-			return gnutls_assert_val(
-				GNUTLS_E_RECEIVED_ILLEGAL_PARAMETER);
+			{
+				char expected[8];
+				char observed[8];
+
+				snprintf(expected, sizeof(expected), "0x%02x%02x",
+					 (unsigned int)session->internals.hrr_cs[0],
+					 (unsigned int)session->internals.hrr_cs[1]);
+				snprintf(observed, sizeof(observed), "0x%02x%02x",
+					 (unsigned int)cs_pos[0],
+					 (unsigned int)cs_pos[1]);
+				_gnutls_negotiation_reject(
+					session,
+					"hello_retry_request.cipher_suite",
+					expected, observed,
+					GNUTLS_E_RECEIVED_ILLEGAL_PARAMETER,
+					"Final ServerHello cipher suite differs from HelloRetryRequest");
+				return gnutls_assert_val(
+					GNUTLS_E_RECEIVED_ILLEGAL_PARAMETER);
+			}
 
 		/* check if HRR version matches this version */
 		if (vers != saved_vers)
-			return gnutls_assert_val(
-				GNUTLS_E_RECEIVED_ILLEGAL_PARAMETER);
+			{
+				char expected[32];
+				char observed[32];
+
+				snprintf(expected, sizeof(expected), "%s",
+					 gnutls_protocol_get_name(saved_vers->id));
+				snprintf(observed, sizeof(observed), "%s",
+					 gnutls_protocol_get_name(vers->id));
+				_gnutls_negotiation_reject(
+					session,
+					"hello_retry_request.protocol_version",
+					expected, observed,
+					GNUTLS_E_RECEIVED_ILLEGAL_PARAMETER,
+					"Final ServerHello version differs from HelloRetryRequest");
+				return gnutls_assert_val(
+					GNUTLS_E_RECEIVED_ILLEGAL_PARAMETER);
+			}
 	}
 
 	if (*comp_pos != 0)
@@ -2123,6 +2230,9 @@ static int read_server_hello(gnutls_session_t session, uint8_t *data,
 	ret = set_auth_types(session);
 	if (ret < 0)
 		return gnutls_assert_val(ret);
+
+	_gnutls_negotiation_selected(session, vers,
+				    session->security_parameters.cs);
 
 	session->internals.hsk_flags |= HSK_SERVER_HELLO_RECEIVED;
 
@@ -2850,6 +2960,8 @@ int gnutls_handshake(gnutls_session_t session)
 			return gnutls_assert_val(
 				GNUTLS_E_NO_PRIORITIES_WERE_SET);
 
+		_gnutls_negotiation_begin(session);
+
 		ret = _gnutls_epoch_setup_next(session, 0, NULL);
 		if (ret < 0)
 			return gnutls_assert_val(ret);
@@ -2915,8 +3027,12 @@ int gnutls_handshake(gnutls_session_t session)
 	gnutls_audit_pop_context();
 
 	if (ret < 0) {
+		if (gnutls_error_is_fatal(ret))
+			_gnutls_negotiation_failure(session, ret);
 		return _gnutls_abort_handshake(session, ret);
 	}
+
+	_gnutls_negotiation_complete(session);
 
 	/* clear handshake buffer */
 	if (session->internals.recv_state != RECV_STATE_FALSE_START &&
